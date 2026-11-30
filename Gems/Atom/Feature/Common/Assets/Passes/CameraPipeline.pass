@@ -318,6 +318,48 @@
                     }
                 },
                 {
+                    "Name": "VolumetricFogPass",
+                    "TemplateName": "VolumetricFogPassTemplate",
+                    "Enabled": false,
+                    "Connections": [
+                        {
+                            "LocalSlot": "InputDepthStencil",
+                            "AttachmentRef": {
+                                "Pass": "DepthPrePass",
+                                "Attachment": "Depth"
+                            }
+                        },
+                        {
+                            "LocalSlot": "DirectionalLightShadowmap",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalShadowmap"
+                            }
+                        },
+                        {
+                            "LocalSlot": "ExponentialShadowmapDirectional",
+                            "AttachmentRef": {
+                                "Pass": "Shadows",
+                                "Attachment": "DirectionalESM"
+                            }
+                        },
+                        {
+                            "LocalSlot": "RenderTargetInputOutput",
+                            "AttachmentRef": {
+                                "Pass": "DeferredFogPass",
+                                "Attachment": "RenderTargetInputOutput"
+                            }
+                        }
+                    ],
+                    "PassData": {
+                        "$type": "FullscreenTrianglePassData",
+                        "ShaderAsset": {
+                            "FilePath": "Shaders/ScreenSpace/VolumetricFog.shader"
+                        },
+                        "BindViewSrg": true
+                    }
+                },
+                {
                     "Name": "ReflectionCopyFrameBufferPass",
                     "TemplateName": "ReflectionCopyFrameBufferPassTemplate",
                     "Enabled": false,
@@ -325,7 +367,7 @@
                         {
                             "LocalSlot": "Input",
                             "AttachmentRef": {
-                                "Pass": "DeferredFogPass",
+                                "Pass": "VolumetricFogPass",
                                 "Attachment": "RenderTargetInputOutput"
                             }
                         }
@@ -338,7 +380,7 @@
                         {
                             "LocalSlot": "LightingInput",
                             "AttachmentRef": {
-                                "Pass": "DeferredFogPass",
+                                "Pass": "VolumetricFogPass",
                                 "Attachment": "RenderTargetInputOutput"
                             }
                         },

@@ -15,6 +15,7 @@
 
 #include <AzFramework/Entity/EntityDebugDisplayBus.h>
 
+#include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightBus.h>
 #include <AtomLyIntegration/CommonFeatures/CoreLights/AreaLightComponentConfig.h>
 
@@ -26,6 +27,7 @@ namespace AZ
     {
         class AreaLightComponentController final
             : private AreaLightRequestBus::Handler
+            , private AZ::TransformNotificationBus::Handler
         {
         public:
             friend class EditorAreaLightComponent;
@@ -50,6 +52,9 @@ namespace AZ
         private:
 
             AZ_DISABLE_COPY(AreaLightComponentController);
+
+            // TransformNotificationBus::Handler overrides...
+            void OnTransformChanged(const AZ::Transform& local, const AZ::Transform& world) override;
 
             // AreaLightRequestBus::Handler overrides ...
             const Color& GetColor() const override;
@@ -110,6 +115,9 @@ namespace AZ
 
             void VerifyLightTypeAndShapeComponent();
 
+            //! Updates the registration of this light with the volumetric fog feature processor
+            void UpdateVolumetricFogLight();
+
             void ConfigurationChanged();
             void IntensityChanged();
             void ChromaChanged();
@@ -124,6 +132,10 @@ namespace AZ
             void CreateLightShapeDelegate();
 
             AZStd::unique_ptr<LightDelegateInterface> m_lightShapeDelegate;
+
+            VolumetricFogFeatureProcessorInterface* m_volumetricFogFeatureProcessor = nullptr;
+            VolumetricFogFeatureProcessorInterface::VolumetricFogLocalLightHandle m_volumetricFogLightHandle;
+
             AreaLightComponentConfig m_configuration;
             EntityId m_entityId;
             bool m_isVisible = true;

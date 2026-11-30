@@ -15,11 +15,13 @@
 #include <CoreLights/SimpleSpotLightDelegate.h>
 #include <CoreLights/SphereLightDelegate.h>
 #include <Atom/Feature/CoreLights/PhotometricValue.h>
+#include <Atom/RPI.Public/Scene.h>
 #include <Atom/RPI.Public/Image/StreamingImage.h>
 
 #include <AzCore/RTTI/BehaviorContext.h>
 #include <AzCore/Serialization/EditContext.h>
 #include <AzCore/Serialization/SerializeContext.h>
+#include <AzCore/std/algorithm.h>
 
 #include <AtomLyIntegration/CommonFeatures/CoreLights/CoreLightsConstants.h>
 
@@ -153,6 +155,13 @@ namespace AZ::Render
             AZ_Error("AreaLightComponentController", false, "AreaLightComponentController activated without having required shape component.");
         }
 
+        m_volumetricFogFeatureProcessor = RPI::Scene::GetFeatureProcessorForEntity<VolumetricFogFeatureProcessorInterface>(m_entityId);
+        if (m_volumetricFogFeatureProcessor)
+        {
+            m_volumetricFogLightHandle = m_volumetricFogFeatureProcessor->AcquireLocalLight();
+            AZ::TransformNotificationBus::Handler::BusConnect(m_entityId);
+        }
+
         AreaLightRequestBus::Handler::BusConnect(m_entityId);
 
         ConfigurationChanged();
@@ -161,6 +170,14 @@ namespace AZ::Render
     void AreaLightComponentController::Deactivate()
     {
         AreaLightRequestBus::Handler::BusDisconnect(m_entityId);
+        AZ::TransformNotificationBus::Handler::BusDisconnect();
+
+        if (m_volumetricFogFeatureProcessor && m_volumetricFogLightHandle)
+        {
+            m_volumetricFogFeatureProcessor->ReleaseLocalLight(m_volumetricFogLightHandle);
+        }
+        m_volumetricFogFeatureProcessor = nullptr;
+
         m_lightShapeDelegate.reset();
     }
 
@@ -280,6 +297,64 @@ namespace AZ::Render
             }
             m_lightShapeDelegate->SetGoboTexture(image);
         }
+
+        UpdateVolumetricFogLight();
+    }
+
+    void AreaLightComponentController::OnTransformChanged(const AZ::Transform& local, const AZ::Transform& world)
+    {
+        (void)local;
+        (void)world;
+        UpdateVolumetricFogLight();
+    }
+
+    void AreaLightComponentController::UpdateVolumetricFogLight()
+    {
+        if (!m_volumetricFogFeatureProcessor || !m_volumetricFogLightHandle)
+        {
+            return;
+        }
+
+        AZ::Transform worldTM = AZ::Transform::CreateIdentity();
+        TransformBus::EventResult(worldTM, m_entityId, &TransformBus::Events::GetWorldTM);
+
+        const bool isSpot =
+            m_configuration.m_lightType == AreaLightComponentConfig::LightType::SpotDisk ||
+            m_configuration.m_lightType == AreaLightComponentConfig::LightType::SimpleSpot;
+
+        // Effective solid angle of the light cone, used to convert the intensity to candela
+        float effectiveSolidAngle = PhotometricValue::OmnidirectionalSteradians;
+        if (isSpot)
+        {
+            const float outerShutterRadians = DegToRad(m_configuration.m_outerShutterAngleDegrees);
+            effectiveSolidAngle = 2.0f * Constants::Pi * (1.0f - AZ::Cos(outerShutterRadians));
+        }
+
+        PhotometricValue photometricValue(m_configuration.m_intensity, m_configuration.m_color, m_configuration.m_intensityMode);
+        photometricValue.SetEffectiveSolidAngle(effectiveSolidAngle);
+
+        m_volumetricFogLightHandle->m_enabled = m_configuration.m_affectsVolumetricFog && m_isVisible;
+        m_volumetricFogLightHandle->m_position = worldTM.GetTranslation();
+        m_volumetricFogLightHandle->m_direction = worldTM.GetBasisZ();
+        m_volumetricFogLightHandle->m_attenuationRadius = AZStd::max(m_configuration.m_attenuationRadius, 0.01f);
+        m_volumetricFogLightHandle->m_rgbIntensityCandela = photometricValue.GetCombinedRgb<PhotometricUnit::Candela>();
+        m_volumetricFogLightHandle->m_isSpot = isSpot;
+        m_volumetricFogLightHandle->m_volumetricMultiplier = AZStd::max(0.0f, m_configuration.m_volumetricFogMultiplier);
+
+        if (isSpot)
+        {
+            const float innerCos = AZ::Cos(DegToRad(AZStd::min(m_configuration.m_innerShutterAngleDegrees, m_configuration.m_outerShutterAngleDegrees)));
+            const float outerCos = AZ::Cos(DegToRad(m_configuration.m_outerShutterAngleDegrees));
+            m_volumetricFogLightHandle->m_coneCosInner = innerCos;
+            m_volumetricFogLightHandle->m_coneCosOuter = outerCos;
+        }
+        else
+        {
+            m_volumetricFogLightHandle->m_coneCosInner = 1.0f;
+            m_volumetricFogLightHandle->m_coneCosOuter = -1.0f;
+        }
+
+        m_volumetricFogFeatureProcessor->OnDataChanged();
     }
 
     void AreaLightComponentController::IntensityChanged()
@@ -296,6 +371,8 @@ namespace AZ::Render
         {
             AttenuationRadiusChanged();
         }
+
+        UpdateVolumetricFogLight();
     }
 
     void AreaLightComponentController::ChromaChanged()
@@ -304,6 +381,8 @@ namespace AZ::Render
         {
             m_lightShapeDelegate->SetChroma(m_configuration.m_color);
         }
+
+        UpdateVolumetricFogLight();
     }
 
     void AreaLightComponentController::AttenuationRadiusChanged()
@@ -318,6 +397,8 @@ namespace AZ::Render
         {
             m_lightShapeDelegate->SetAttenuationRadius(m_configuration.m_attenuationRadius);
         }
+
+        UpdateVolumetricFogLight();
     }
     
     void AreaLightComponentController::ShuttersChanged()

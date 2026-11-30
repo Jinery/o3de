@@ -1,0 +1,411 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#include <Atom/RPI/Math.azsli>
+
+#include <Atom/Features/PostProcessing/FullscreenVertex.azsli>
+#include <Atom/Features/PostProcessing/FullscreenPixelInfo.azsli>
+#include <Atom/Features/ScreenSpace/ScreenSpaceUtil.azsli>
+
+#include <scenesrg_all.srgi>
+#include <viewsrg_all.srgi>
+
+// Volumetric fog samples the directional light shadowmap atlas directly for every
+// ray march step, so the screen-space fullscreen shadow texture is never used.
+// The shader option o_volumetricFogShadows can still turn shadow sampling off per variant.
+#ifndef ENABLE_SHADOWS
+#define ENABLE_SHADOWS 1
+#endif
+
+// The SRG arrays below mirror the C++ constants in
+// Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h.
+// Fog volumes and lights are uploaded as parallel plain float4 arrays instead of
+// struct arrays, mirroring proven engine patterns like m_wrinkle_mask_weights in
+// SkinObjectSrg.azsli and m_slopeBiasBase in CoreLights/ViewSrg.azsli.
+
+// Must match the C++ constants in Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
+static const uint MaxFogVolumes = 8;
+static const uint MaxFogVolumeRows = 24; // MaxFogVolumes * 3
+static const uint MaxFogLocalLights = 16;
+static const uint MaxFogDirectionalLights = 4;
+static const uint MaxRayMarchSteps = 96;
+
+ShaderResourceGroup PassSrg : SRG_PerPass_WithFallback
+{
+    [[input_attachment_index(0)]]
+    SubpassInputDS      m_depthStencilTexture;  // Need to use SubpassInputDS to signal that we are reading from a depth/stencil texture
+                                                // since some platforms don't support reading from it.
+    float2              m_depthTextureDimensions;
+
+    // Global fog description
+    float3              m_scatteringColor;      // scattering albedo tint
+    float               m_fogStartDistance;    // distance at which the fog starts to appear
+    float               m_fogMaxDistance;      // maximum distance that is ray marched
+    float               m_density;             // extinction of the global fog layer (1/m)
+    float               m_anisotropy;          // Henyey-Greenstein phase g
+    float               m_heightFalloff;       // exponential height falloff (1/m)
+    float               m_heightReference;     // world Z of full density
+    float               m_noiseScale;           // world space frequency of the noise
+    float               m_noiseAmount;         // how much the noise modulates the density [0..1]
+    float3              m_noiseVelocity;       // wind velocity (m/s)
+    float               m_lightIntensityScale; // global multiplier for all in-scattered light
+    uint                m_stepCount;           // ray march steps
+
+    // Local volumes and lights, filled by the VolumetricFogPass.
+    // Three inverse world matrix rows per volume map world positions
+    // into the volume's unit box space [-0.5..0.5]^3.
+    float4 m_volumeWorldToVolumeRows[MaxFogVolumeRows];
+    float4 m_volumeParams[MaxFogVolumes];     // x = density (1/m), y = edge softness, z = noise amount, w = unused
+    float4 m_volumeColors[MaxFogVolumes];     // rgb = scattering tint, a = unused
+    uint   m_volumeCount;
+
+    float4 m_localLightPositions[MaxFogLocalLights];   // xyz = position, w = attenuation radius
+    float4 m_localLightDirections[MaxFogLocalLights];  // xyz = spot direction, w = cosine of inner cone angle
+    float4 m_localLightColors[MaxFogLocalLights];      // rgb = color * intensity * multiplier, a = cosine of outer cone angle
+    uint   m_localLightCount;
+
+    float4 m_directionalLightDirections[MaxFogDirectionalLights];  // xyz = direction the light travels, w = volumetric multiplier
+    float4 m_directionalLightColors[MaxFogDirectionalLights];      // rgb = color * intensity (lux), a = unused
+    uint   m_directionalLightCount;
+
+    // Directional light shadowmap atlas (bound through the pass input slots)
+    Texture2DArray<float> m_directionalLightShadowmap;
+    Texture2DArray<float> m_directionalLightExponentialShadowmap;
+
+    Sampler PointSampler
+    {
+        MinFilter = Point;
+        MagFilter = Point;
+        MipFilter = Point;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+
+    Sampler LinearSampler
+    {
+        MinFilter = Linear;
+        MagFilter = Linear;
+        MipFilter = Linear;
+        AddressU = Clamp;
+        AddressV = Clamp;
+        AddressW = Clamp;
+    };
+};
+
+// The directional light shadow calculator references PassSrg members (PointSampler,
+// LinearSampler and the shadowmap atlases), so it may only be included AFTER the
+// PassSrg declaration above. The include order mirrors Shaders/Shadow/FullscreenShadow.azsl.
+#include <Atom/Features/Shadow/Shadow.azsli>
+#include <Atom/Features/Shadow/ShadowmapAtlasLib.azsli>
+#include <Atom/Features/Shadow/BicubicPcfFilters.azsli>
+#include <Atom/Features/Shadow/ReceiverPlaneDepthBias.azsli>
+#include <Atom/Features/Shadow/NormalOffsetShadows.azsli>
+#include <Atom/Features/Shadow/DirectionalLightShadowCalculator.azsli>
+
+// Shadow options, mirroring Atom/Features/Shadow/DirectionalLightShadow.azsli.
+// Fog only needs an unfiltered tap per ray march step by default; PCF can be
+// selected per shader variant but is costly when applied to every step.
+option ShadowFilterMethod o_directional_shadow_filtering_method = ShadowFilterMethod::None;
+option bool o_directional_shadow_receiver_plane_bias_enable = false;
+option bool o_blend_between_cascades_enable = false;
+
+option bool o_volumetricFogShadows = true;
+option bool o_volumetricFogDithering = true;
+
+//--------------------------------------------------------------------------------------------------
+// Volumetric noise
+
+float VolumetricFogHash3(float3 p)
+{
+    p = frac(p * float3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yzx + 33.33);
+    return frac((p.x + p.y) * p.z);
+}
+
+float VolumetricFogValueNoise3D(float3 p)
+{
+    float3 i = floor(p);
+    float3 f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+
+    float n000 = VolumetricFogHash3(i + float3(0.0, 0.0, 0.0));
+    float n100 = VolumetricFogHash3(i + float3(1.0, 0.0, 0.0));
+    float n010 = VolumetricFogHash3(i + float3(0.0, 1.0, 0.0));
+    float n110 = VolumetricFogHash3(i + float3(1.0, 1.0, 0.0));
+    float n001 = VolumetricFogHash3(i + float3(0.0, 0.0, 1.0));
+    float n101 = VolumetricFogHash3(i + float3(1.0, 0.0, 1.0));
+    float n011 = VolumetricFogHash3(i + float3(0.0, 1.0, 1.0));
+    float n111 = VolumetricFogHash3(i + float3(1.0, 1.0, 1.0));
+
+    float nx00 = lerp(n000, n100, f.x);
+    float nx10 = lerp(n010, n110, f.x);
+    float nx01 = lerp(n001, n101, f.x);
+    float nx11 = lerp(n011, n111, f.x);
+
+    float nxy0 = lerp(nx00, nx10, f.y);
+    float nxy1 = lerp(nx01, nx11, f.y);
+
+    return lerp(nxy0, nxy1, f.z);
+}
+
+// Two blended animated octaves of value noise
+float VolumetricFogNoise(float3 worldPos)
+{
+    const float3 animatedPos = worldPos + PassSrg::m_noiseVelocity * SceneSrg::m_time;
+    float noise = VolumetricFogValueNoise3D(animatedPos * PassSrg::m_noiseScale);
+    noise = lerp(noise, VolumetricFogValueNoise3D(animatedPos * PassSrg::m_noiseScale * 2.63 + 17.31), 0.45);
+    return noise;
+}
+
+//--------------------------------------------------------------------------------------------------
+// Phase functions
+
+float VolumetricFogPhaseHG(float cosTheta, float g)
+{
+    const float g2 = g * g;
+    const float denom = 1.0 + g2 - 2.0 * g * cosTheta;
+    return (1.0 - g2) / (4.0 * PI * denom * sqrt(denom));
+}
+
+// Isotropic + HG mix, keeps the phase energy bounded around g = 0
+float VolumetricFogPhase(float cosTheta, float g)
+{
+    const float hg = VolumetricFogPhaseHG(cosTheta, g);
+    return lerp(INV_PI * 0.25, hg, saturate(abs(g)));
+}
+
+//--------------------------------------------------------------------------------------------------
+// Density
+
+float VolumetricFogVolumeDensity(float3 worldPos, float noise)
+{
+    float density = 0.0;
+
+    [loop]
+    for (uint volumeIndex = 0; volumeIndex < min(PassSrg::m_volumeCount, MaxFogVolumes); ++volumeIndex)
+    {
+        float3 local;
+        local.x = dot(float4(worldPos, 1.0), PassSrg::m_volumeWorldToVolumeRows[volumeIndex * 3 + 0]);
+        local.y = dot(float4(worldPos, 1.0), PassSrg::m_volumeWorldToVolumeRows[volumeIndex * 3 + 1]);
+        local.z = dot(float4(worldPos, 1.0), PassSrg::m_volumeWorldToVolumeRows[volumeIndex * 3 + 2]);
+
+        const float3 localAbs = abs(local);
+        const float maxAxis = max(localAbs.x, max(localAbs.y, localAbs.z));
+        if (maxAxis < 0.5)
+        {
+            const float4 volumeParams = PassSrg::m_volumeParams[volumeIndex];
+
+            // soften the density near the volume borders
+            const float softness = max(volumeParams.y, 1e-3);
+            const float edge = saturate((0.5 - maxAxis) / softness);
+
+            // let the noise carve out this volume as well
+            const float noiseAmount = saturate(volumeParams.z);
+            const float noiseFactor = lerp(1.0, 0.25 + 1.5 * noise, noiseAmount);
+
+            density += volumeParams.x * edge * noiseFactor;
+        }
+    }
+
+    return density;
+}
+
+float VolumetricFogComputeDensity(float3 worldPos)
+{
+    const float noise = VolumetricFogNoise(worldPos);
+
+    // global exponential height fog
+    const float heightFactor = exp(-max(0.0, worldPos.z - PassSrg::m_heightReference) * PassSrg::m_heightFalloff);
+    float density = PassSrg::m_density * heightFactor;
+
+    // animated noise modulation
+    const float noiseAmount = saturate(PassSrg::m_noiseAmount);
+    if (noiseAmount > 0.0)
+    {
+        density *= lerp(1.0, 0.3 + 1.4 * noise, noiseAmount);
+    }
+
+    // local fog volumes
+    density += VolumetricFogVolumeDensity(worldPos, noise);
+
+    return density;
+}
+
+//--------------------------------------------------------------------------------------------------
+// In-scattered luminance at a world position
+
+// Visibility of the shadow casting directional light, used for god rays.
+// Constructs a DirectionalShadowCalculator directly (the same way
+// DirectionalLightShadow::MakeShadowCalculator does it), because the wrapper in
+// DirectionalLightShadow.azsli additionally requires PassSrg::m_fullscreenShadow,
+// which volumetric fog never samples.
+float VolumetricFogSunVisibility(float3 worldPos, float3 lightDirection)
+{
+#if ENABLE_SHADOWS
+    if (!o_volumetricFogShadows)
+    {
+        return 1.0;
+    }
+
+    const uint shadowIndex = ViewSrg::m_shadowIndexDirectionalLight;
+    if (shadowIndex >= SceneSrg::m_directionalLightCount)
+    {
+        return 1.0;
+    }
+
+    // Only apply the occlusion of the light that actually casts shadows:
+    // compare this light's direction against the shadow caster's direction
+    const float3 shadowCasterDirection = normalize(SceneSrg::m_directionalLights[shadowIndex].m_direction);
+    if (dot(normalize(lightDirection), shadowCasterDirection) < 0.999)
+    {
+        return 1.0;
+    }
+
+    // Fog samples have no meaningful surface normal, bias the lookups towards the light instead
+    const float3 towardsLight = -normalize(lightDirection);
+
+    DirectionalShadowCalculator calc;
+    calc.SetBlendBetweenCascadesEnable(o_blend_between_cascades_enable);
+    calc.SetShadowmaps(PassSrg::m_directionalLightShadowmap, PassSrg::m_directionalLightExponentialShadowmap);
+    calc.SetReceiverShadowPlaneBiasEnable(o_directional_shadow_receiver_plane_bias_enable);
+    calc.SetWorldNormal(towardsLight);
+    calc.SetLightIndex(int(shadowIndex));
+    calc.SetFilterMode(o_directional_shadow_filtering_method);
+    calc.SetFilteringSampleCount(o_directional_shadow_filtering_sample_count);
+    calc.SetWorldPos(worldPos);
+    return calc.GetVisibility();
+#else
+    return 1.0;
+#endif
+}
+
+float3 VolumetricFogComputeInScattering(float3 worldPos, float3 rayDirection)
+{
+    float3 inScattering = float3(0.0, 0.0, 0.0);
+
+    // directional lights (god rays)
+    [loop]
+    for (uint lightIndex = 0; lightIndex < min(PassSrg::m_directionalLightCount, MaxFogDirectionalLights); ++lightIndex)
+    {
+        const float4 directionAndMultiplier = PassSrg::m_directionalLightDirections[lightIndex];
+        const float3 lightDirection = normalize(directionAndMultiplier.xyz);
+
+        // phase: dot(viewDirection, lightDirection), forward scattering peaks at dot = -1
+        const float phase = VolumetricFogPhase(dot(rayDirection, lightDirection), saturate(PassSrg::m_anisotropy));
+        const float visibility = VolumetricFogSunVisibility(worldPos, lightDirection);
+
+        inScattering += PassSrg::m_directionalLightColors[lightIndex].rgb
+            * (phase * visibility * directionAndMultiplier.w);
+    }
+
+    // local point/spot lights
+    [loop]
+    for (uint lightIndex = 0; lightIndex < min(PassSrg::m_localLightCount, MaxFogLocalLights); ++lightIndex)
+    {
+        const float4 positionAndRadius = PassSrg::m_localLightPositions[lightIndex];
+        const float4 directionAndCosInner = PassSrg::m_localLightDirections[lightIndex];
+        const float4 colorAndCosOuter = PassSrg::m_localLightColors[lightIndex];
+
+        const float3 toLight = positionAndRadius.xyz - worldPos;
+        const float distanceSq = dot(toLight, toLight);
+        const float attenuationRadius = max(positionAndRadius.w, 1e-3);
+        if (distanceSq > attenuationRadius * attenuationRadius)
+        {
+            continue;
+        }
+
+        const float distance = sqrt(distanceSq);
+        const float3 directionToLight = toLight / max(distance, 1e-3);
+
+        // windowed inverse square falloff
+        const float normalizedDistanceSq = distanceSq / (attenuationRadius * attenuationRadius);
+        const float window = saturate(1.0 - normalizedDistanceSq * normalizedDistanceSq);
+        const float falloff = window * window / max(distanceSq, 1e-2);
+
+        // spot cone
+        const float cone = smoothstep(
+            colorAndCosOuter.a,
+            directionAndCosInner.a,
+            dot(directionToLight, normalize(directionAndCosInner.xyz)));
+
+        // phase: dot(viewDirection, direction of light travel) = dot(rayDirection, -directionToLight)
+        const float phase = VolumetricFogPhase(dot(rayDirection, -directionToLight), saturate(PassSrg::m_anisotropy));
+
+        inScattering += colorAndCosOuter.rgb * (falloff * cone * phase);
+    }
+
+    return inScattering;
+}
+
+//--------------------------------------------------------------------------------------------------
+
+// Ray march along the view ray, accumulating in-scattered light and transmittance.
+// Writes premultiplied output: alpha channel carries the transmittance so the
+// blend state (One / AlphaSource) produces: final = inScattered + scene * transmittance.
+PSOutput MainPS(VSOutput IN)
+{
+    PSOutput OUT;
+
+    float zDepth = PassSrg::m_depthStencilTexture.SubpassLoad(int3(IN.m_position.x, IN.m_position.y, 0)).r;
+    float3 surfacePosWS = WorldPositionFromDepthBuffer(PassSrg::m_depthTextureDimensions, zDepth, IN.m_position.xy).xyz;
+
+    const float3 rayOrigin = ViewSrg::m_worldPosition;
+    const float3 rayVector = surfacePosWS - rayOrigin;
+    const float surfaceDistance = length(rayVector);
+    const float3 rayDirection = surfaceDistance > 1e-4 ? rayVector / surfaceDistance : float3(0.0, 0.0, 1.0);
+
+    const float fogStart = max(PassSrg::m_fogStartDistance, 0.0);
+    float fogEnd = min(surfaceDistance, max(PassSrg::m_fogMaxDistance, fogStart + 1.0));
+    fogEnd = max(fogEnd, fogStart + 1e-3);
+
+    const uint steps = clamp(PassSrg::m_stepCount, 8u, MaxRayMarchSteps);
+    const float stepSize = (fogEnd - fogStart) / float(steps);
+
+    // interleaved gradient noise dithering of the start position
+    float dither = 0.0;
+    if (o_volumetricFogDithering)
+    {
+        dither = frac(52.9829189 * frac(dot(IN.m_position.xy, float2(0.06711056, 0.00583715))));
+    }
+
+    float3 inScattered = float3(0.0, 0.0, 0.0);
+    float transmittance = 1.0;
+
+    [loop]
+    for (uint stepIndex = 0; stepIndex < steps; ++stepIndex)
+    {
+        const float t = fogStart + (float(stepIndex) + dither) * stepSize;
+        const float3 worldPos = rayOrigin + rayDirection * t;
+
+        const float extinction = VolumetricFogComputeDensity(worldPos);
+        if (extinction <= 1e-5)
+        {
+            continue;
+        }
+
+        const float3 scattering = extinction * PassSrg::m_scatteringColor;
+        const float3 luminance = VolumetricFogComputeInScattering(worldPos, rayDirection) * PassSrg::m_lightIntensityScale;
+
+        const float stepTransmittance = exp(-extinction * stepSize);
+
+        // energy conserving integration of constant in-scattering over the segment
+        const float3 S = scattering * luminance;
+        const float3 Sint = (S - S * stepTransmittance) / max(extinction, 1e-6);
+        inScattered += transmittance * Sint;
+        transmittance *= stepTransmittance;
+
+        if (transmittance < 1e-3)
+        {
+            break;
+        }
+    }
+
+    OUT.m_color = float4(inScattered, transmittance);
+    return OUT;
+}

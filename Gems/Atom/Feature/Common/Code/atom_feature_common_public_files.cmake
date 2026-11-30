@@ -126,6 +126,9 @@ set(FILES
     Include/Atom/Feature/RenderCommon.h
     Include/Atom/Feature/ScreenSpace/DeferredFogParams.inl
     Include/Atom/Feature/ScreenSpace/DeferredFogSettingsInterface.h
+    Include/Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h
+    Include/Atom/Feature/VolumetricFog/VolumetricFogParams.inl
+    Include/Atom/Feature/VolumetricFog/VolumetricFogSettingsInterface.h
     Include/Atom/Feature/Shadows/ProjectedShadowFeatureProcessorInterface.h
     Include/Atom/Feature/SkinnedMesh/SkinnedMeshFeatureProcessorBus.h
     Include/Atom/Feature/SkinnedMesh/SkinnedMeshFeatureProcessorInterface.h

@@ -48,6 +48,7 @@
 #include <ImageBasedLights/ImageBasedLightFeatureProcessor.h>
 #include <Mesh/MeshFeatureProcessor.h>
 #include <PostProcess/PostProcessFeatureProcessor.h>
+#include <VolumetricFog/VolumetricFogFeatureProcessor.h>
 #include <PostProcessing/BlendColorGradingLutsPass.h>
 #include <PostProcessing/BloomBlurPass.h>
 #include <PostProcessing/BloomCompositePass.h>
@@ -84,6 +85,7 @@
 #include <PostProcessing/WhiteBalancePass.h>
 #include <RayTracing/RayTracingFeatureProcessor.h>
 #include <ScreenSpace/DeferredFogPass.h>
+#include <VolumetricFog/VolumetricFogPass.h>
 #include <Shadows/ProjectedShadowFeatureProcessor.h>
 #include <Silhouette/SilhouetteCompositePass.h>
 #include <Silhouette/SilhouetteFeatureProcessor.h>
@@ -148,6 +150,7 @@ namespace AZ
             SMAAFeatureProcessor::Reflect(context);
             SilhouetteFeatureProcessor::Reflect(context);
             PostProcessFeatureProcessor::Reflect(context);
+            VolumetricFogFeatureProcessor::Reflect(context);
             ImGuiPassData::Reflect(context);
             RayTracingPassData::Reflect(context);
             TaaPassData::Reflect(context);
@@ -214,6 +217,7 @@ namespace AZ
                     ->RegisterFeatureProcessorWithInterface<GradientGlobalIlluminationFeatureProcessor, GradientGlobalIlluminationFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<DecalTextureArrayFeatureProcessor, DecalFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<PostProcessFeatureProcessor, PostProcessFeatureProcessorInterface>();
+                AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<VolumetricFogFeatureProcessor, VolumetricFogFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<AcesDisplayMapperFeatureProcessor, DisplayMapperFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<ProjectedShadowFeatureProcessor, ProjectedShadowFeatureProcessorInterface>();
                 AZ::RPI::FeatureProcessorFactory::Get()->RegisterFeatureProcessorWithInterface<RayTracingDebugFeatureProcessor, RayTracingDebugFeatureProcessorInterface>();
@@ -329,6 +333,9 @@ namespace AZ
 
             // Deferred Fog
             passSystem->AddPassCreator(Name("DeferredFogPass"), &DeferredFogPass::Create);
+
+            // Volumetric Fog
+            passSystem->AddPassCreator(Name("VolumetricFogPass"), &VolumetricFogPass::Create);
 
             // Add SilhouetteComposite pass
             passSystem->AddPassCreator(Name("SilhouetteCompositePass"), &SilhouetteCompositePass::Create);

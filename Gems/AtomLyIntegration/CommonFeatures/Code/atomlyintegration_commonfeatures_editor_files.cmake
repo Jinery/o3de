@@ -102,6 +102,10 @@ set(FILES
     Source/PostProcess/EditorPostFxSystemComponent.cpp
     Source/ScreenSpace/EditorDeferredFogComponent.h
     Source/ScreenSpace/EditorDeferredFogComponent.cpp
+    Source/VolumetricFog/EditorVolumetricFogComponent.h
+    Source/VolumetricFog/EditorVolumetricFogComponent.cpp
+    Source/VolumetricFog/EditorVolumetricFogVolumeComponent.h
+    Source/VolumetricFog/EditorVolumetricFogVolumeComponent.cpp
     Source/ReflectionProbe/EditorReflectionProbeComponent.h
     Source/ReflectionProbe/EditorReflectionProbeComponent.cpp
     Source/SpecularReflections/EditorSpecularReflectionsComponent.h

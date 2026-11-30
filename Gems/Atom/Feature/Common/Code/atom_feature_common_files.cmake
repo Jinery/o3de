@@ -339,6 +339,12 @@ set(FILES
     Source/SplashScreen/SplashScreenPass.h
     Source/TransformService/TransformServiceFeatureProcessor.cpp
     Source/TransformService/TransformServiceFeatureProcessor.h
+    Source/VolumetricFog/VolumetricFogFeatureProcessor.cpp
+    Source/VolumetricFog/VolumetricFogFeatureProcessor.h
+    Source/VolumetricFog/VolumetricFogPass.cpp
+    Source/VolumetricFog/VolumetricFogPass.h
+    Source/VolumetricFog/VolumetricFogSettings.cpp
+    Source/VolumetricFog/VolumetricFogSettings.h
     Source/ImGui/ImGuiPass.cpp
     Source/ImGui/ImGuiPass.h
 )

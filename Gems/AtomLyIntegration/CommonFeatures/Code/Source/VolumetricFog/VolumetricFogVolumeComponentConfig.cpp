@@ -1,0 +1,31 @@
+/*
+ * Copyright (c) Contributors to the Open 3D Engine Project.
+ * For complete copyright and license terms please see the LICENSE at the root of this distribution.
+ *
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
+ *
+ */
+
+#include <AtomLyIntegration/CommonFeatures/VolumetricFog/VolumetricFogVolumeComponentConfig.h>
+#include <AzCore/Serialization/SerializeContext.h>
+
+namespace AZ
+{
+    namespace Render
+    {
+        void VolumetricFogVolumeComponentConfig::Reflect(ReflectContext* context)
+        {
+            if (auto serializeContext = azrtti_cast<SerializeContext*>(context))
+            {
+                serializeContext->Class<VolumetricFogVolumeComponentConfig, ComponentConfig>()
+                    ->Version(1)
+                    ->Field("Enabled", &VolumetricFogVolumeComponentConfig::m_enabled)
+                    ->Field("Density", &VolumetricFogVolumeComponentConfig::m_density)
+                    ->Field("Edge Softness", &VolumetricFogVolumeComponentConfig::m_edgeSoftness)
+                    ->Field("Noise Amount", &VolumetricFogVolumeComponentConfig::m_noiseAmount)
+                    ->Field("Scattering Color", &VolumetricFogVolumeComponentConfig::m_scatteringColor)
+                    ;
+            }
+        }
+    } // namespace Render
+} // namespace AZ

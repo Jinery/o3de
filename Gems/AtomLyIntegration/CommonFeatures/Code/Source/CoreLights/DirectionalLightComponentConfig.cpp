@@ -21,7 +21,7 @@ namespace AZ
             if (auto* serializeContext = azrtti_cast<SerializeContext*>(context))
             {
                 serializeContext->Class<DirectionalLightComponentConfig, ComponentConfig>()
-                    ->Version(10) // Added AffectsGI
+                    ->Version(11) // Added AffectsVolumetricFog and VolumetricFogMultiplier
                     ->Field("Color", &DirectionalLightComponentConfig::m_color)
                     ->Field("IntensityMode", &DirectionalLightComponentConfig::m_intensityMode)
                     ->Field("Intensity", &DirectionalLightComponentConfig::m_intensity)
@@ -48,6 +48,8 @@ namespace AZ
                     ->Field("FullscreenBlurDepthFalloffStrength", &DirectionalLightComponentConfig::m_fullscreenBlurDepthFalloffStrength)
                     ->Field("Affects GI", &DirectionalLightComponentConfig::m_affectsGI)
                     ->Field("Affects GI Factor", &DirectionalLightComponentConfig::m_affectsGIFactor)
+                    ->Field("Affects Volumetric Fog", &DirectionalLightComponentConfig::m_affectsVolumetricFog)
+                    ->Field("Volumetric Fog Multiplier", &DirectionalLightComponentConfig::m_volumetricFogMultiplier)
                     ->Field("LightingChannelConfig", &DirectionalLightComponentConfig::m_lightingChannelConfig)
                     ;
             }

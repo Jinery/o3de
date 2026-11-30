@@ -265,6 +265,21 @@ namespace AZ
                             ->Attribute(Edit::Attributes::Visibility, &AreaLightComponentConfig::SupportsAffectsGI)
                             ->Attribute(Edit::Attributes::Min, 0.0f)
                             ->Attribute(Edit::Attributes::Max, 2.0f)
+
+                        ->ClassElement(Edit::ClassElements::Group,
+                            QT_TRANSLATE_NOOP("AtomLyIntegration", "Volumetric fog"))
+                            ->Attribute(Edit::Attributes::AutoExpand, true)
+                        ->DataElement(Edit::UIHandlers::CheckBox, &AreaLightComponentConfig::m_affectsVolumetricFog,
+                            QT_TRANSLATE_NOOP("AtomLyIntegration", "Affects Volumetric Fog"),
+                            QT_TRANSLATE_NOOP("AtomLyIntegration", "Controls whether this light scatters inside the volumetric fog."))
+                        ->DataElement(Edit::UIHandlers::Slider, &AreaLightComponentConfig::m_volumetricFogMultiplier,
+                            QT_TRANSLATE_NOOP("AtomLyIntegration", "Volumetric Multiplier"),
+                            QT_TRANSLATE_NOOP("AtomLyIntegration", "Multiplier on the amount of in-scattering contribution to the volumetric fog."))
+                            ->Attribute(AZ::Edit::Attributes::Min, 0.0f)
+                            ->Attribute(AZ::Edit::Attributes::Max, 8.0f)
+                            ->Attribute(AZ::Edit::Attributes::SoftMin, 0.0f)
+                            ->Attribute(AZ::Edit::Attributes::SoftMax, 4.0f)
+                            ->Attribute(Edit::Attributes::ChangeNotify, Edit::PropertyRefreshLevels::ValuesOnly)
                         ;
                 }
             }

@@ -105,6 +105,7 @@ set(FILES
     Passes/DebugOverlayParent.pass
     Passes/DebugRayTracingPass.pass
     Passes/DeferredFog.pass
+    Passes/VolumetricFog.pass
     Passes/Depth.pass
     Passes/DepthCheckerboard.pass
     Passes/DepthDownsample.pass
@@ -685,6 +686,8 @@ set(FILES
     Shaders/ScreenSpace/DeferredFog.azsl
     Shaders/ScreenSpace/DeferredFog.shader
     Shaders/ScreenSpace/MobileDeferredFog.shader
+    Shaders/ScreenSpace/VolumetricFog.azsl
+    Shaders/ScreenSpace/VolumetricFog.shader
     Shaders/Shadow/ClearShadow.shader
     Shaders/Shadow/ClearShadowmap.azsl
     Shaders/Shadow/DepthExponentiation.azsl

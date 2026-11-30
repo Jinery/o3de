@@ -174,6 +174,16 @@ set(FILES
     Source/ScreenSpace/DeferredFogComponent.h
     Source/ScreenSpace/DeferredFogComponent.cpp
     Source/ScreenSpace/DeferredFogComponentConfig.cpp
+    Source/VolumetricFog/VolumetricFogComponentConfig.cpp
+    Source/VolumetricFog/VolumetricFogComponent.h
+    Source/VolumetricFog/VolumetricFogComponent.cpp
+    Source/VolumetricFog/VolumetricFogComponentController.h
+    Source/VolumetricFog/VolumetricFogComponentController.cpp
+    Source/VolumetricFog/VolumetricFogVolumeComponentConfig.cpp
+    Source/VolumetricFog/VolumetricFogVolumeComponent.h
+    Source/VolumetricFog/VolumetricFogVolumeComponent.cpp
+    Source/VolumetricFog/VolumetricFogVolumeComponentController.h
+    Source/VolumetricFog/VolumetricFogVolumeComponentController.cpp
     Source/ReflectionProbe/ReflectionProbeComponent.h
     Source/ReflectionProbe/ReflectionProbeComponent.cpp
     Source/ReflectionProbe/ReflectionProbeComponentController.h

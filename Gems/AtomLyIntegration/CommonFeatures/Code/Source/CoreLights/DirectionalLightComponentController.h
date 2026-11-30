@@ -9,6 +9,7 @@
 #pragma once
 
 #include <Atom/Feature/CoreLights/DirectionalLightFeatureProcessorInterface.h>
+#include <Atom/Feature/VolumetricFog/VolumetricFogFeatureProcessorInterface.h>
 #include <AtomLyIntegration/CommonFeatures/CoreLights/DirectionalLightBus.h>
 #include <AtomLyIntegration/CommonFeatures/CoreLights/DirectionalLightComponentConfig.h>
 #include <AzCore/Component/Component.h>
@@ -133,6 +134,9 @@ namespace AZ
             //! Updates light channel mask.
             void LightingChannelMaskChanged();
 
+            //! Updates the registration of this light with the volumetric fog feature processor.
+            void UpdateVolumetricFogLight();
+
             DirectionalLightComponentConfig m_configuration;
             EntityId m_entityId{ EntityId::InvalidEntityId };
             Transform m_lastCameraTransform = Transform::CreateTranslation(AZ::Vector3(std::numeric_limits<float>::max()));
@@ -141,6 +145,9 @@ namespace AZ
 
             DirectionalLightFeatureProcessorInterface* m_featureProcessor = nullptr;
             DirectionalLightFeatureProcessorInterface::LightHandle m_lightHandle;
+
+            VolumetricFogFeatureProcessorInterface* m_volumetricFogFeatureProcessor = nullptr;
+            VolumetricFogFeatureProcessorInterface::VolumetricFogDirectionalLightHandle m_volumetricFogLightHandle;
 
             //! Event used to signal when at least one of the properties changes.
             DirectionalLightConfigurationChangedEvent m_configurationChangedEvent;

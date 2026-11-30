@@ -79,6 +79,10 @@ set(FILES
     Include/AtomLyIntegration/CommonFeatures/PostProcess/GradientWeightModifier/GradientWeightModifierComponentConstants.h
     Include/AtomLyIntegration/CommonFeatures/ScreenSpace/DeferredFogComponentConfig.h
     Include/AtomLyIntegration/CommonFeatures/ScreenSpace/DeferredFogBus.h
+    Include/AtomLyIntegration/CommonFeatures/VolumetricFog/VolumetricFogBus.h
+    Include/AtomLyIntegration/CommonFeatures/VolumetricFog/VolumetricFogComponentConfig.h
+    Include/AtomLyIntegration/CommonFeatures/VolumetricFog/VolumetricFogVolumeBus.h
+    Include/AtomLyIntegration/CommonFeatures/VolumetricFog/VolumetricFogVolumeComponentConfig.h
     Include/AtomLyIntegration/CommonFeatures/SkinnedMesh/SkinnedMeshOverrideBus.h
     Include/AtomLyIntegration/CommonFeatures/SkyBox/HDRiSkyboxBus.h
     Include/AtomLyIntegration/CommonFeatures/SkyBox/HDRiSkyboxComponentConfig.h

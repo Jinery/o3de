@@ -14,6 +14,7 @@
 #include <AzCore/RTTI/BehaviorContext.h>
 #include <AzCore/Component/TransformBus.h>
 #include <AzCore/Serialization/SerializeContext.h>
+#include <AzCore/std/algorithm.h>
 #include <AzCore/std/containers/vector.h>
 #include <Atom/RPI.Public/ViewportContext.h>
 #include <Atom/RPI.Public/ViewportContextBus.h>
@@ -155,6 +156,12 @@ namespace AZ
             {
                 m_lightHandle = m_featureProcessor->AcquireLight();
 
+                m_volumetricFogFeatureProcessor = RPI::Scene::GetFeatureProcessorForEntity<VolumetricFogFeatureProcessorInterface>(entityId);
+                if (m_volumetricFogFeatureProcessor)
+                {
+                    m_volumetricFogLightHandle = m_volumetricFogFeatureProcessor->AcquireDirectionalLight();
+                }
+
                 ApplyConfiguration();
 
                 DirectionalLightRequestBus::Handler::BusConnect(entityId);
@@ -175,6 +182,13 @@ namespace AZ
             {
                 m_featureProcessor->ReleaseLight(m_lightHandle);
             }
+
+            if (m_volumetricFogFeatureProcessor && m_volumetricFogLightHandle)
+            {
+                m_volumetricFogFeatureProcessor->ReleaseDirectionalLight(m_volumetricFogLightHandle);
+            }
+            m_volumetricFogFeatureProcessor = nullptr;
+
             m_entityId.SetInvalid();
         }
 
@@ -719,6 +733,29 @@ namespace AZ
             {
                 m_featureProcessor->SetDirection(m_lightHandle, lightTransform.GetBasisY());
             }
+
+            UpdateVolumetricFogLight();
+        }
+
+        void DirectionalLightComponentController::UpdateVolumetricFogLight()
+        {
+            if (!m_volumetricFogFeatureProcessor || !m_volumetricFogLightHandle)
+            {
+                return;
+            }
+
+            auto lightTransform = Transform::CreateIdentity();
+            TransformBus::EventResult(
+                lightTransform,
+                m_entityId,
+                &TransformBus::Events::GetWorldTM);
+
+            m_volumetricFogLightHandle->m_enabled = m_configuration.m_affectsVolumetricFog;
+            m_volumetricFogLightHandle->m_direction = lightTransform.GetBasisY();
+            m_volumetricFogLightHandle->m_rgbIntensityLux = m_photometricValue.GetCombinedRgb<PhotometricUnit::Lux>();
+            m_volumetricFogLightHandle->m_volumetricMultiplier = AZStd::max(0.0f, m_configuration.m_volumetricFogMultiplier);
+
+            m_volumetricFogFeatureProcessor->OnDataChanged();
         }
 
         void DirectionalLightComponentController::ColorIntensityChanged()
@@ -729,6 +766,8 @@ namespace AZ
             {
                 m_featureProcessor->SetRgbIntensity(m_lightHandle, m_photometricValue.GetCombinedRgb<PhotometricUnit::Lux>());
             }
+
+            UpdateVolumetricFogLight();
         }
 
         bool DirectionalLightComponentController::GetShadowEnabled() const

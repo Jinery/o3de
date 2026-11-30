@@ -78,6 +78,12 @@ namespace AZ
             // Global Illumination
             bool m_affectsGI = true;
             float m_affectsGIFactor = 1.0f;
+
+            // Volumetric fog: controls whether this light contributes to the
+            // volumetric fog in-scattering, and how strongly
+            bool m_affectsVolumetricFog = true;
+            float m_volumetricFogMultiplier = 1.0f;
+
             AZ::Render::LightingChannelConfiguration m_lightingChannelConfig;
 
             // The following functions provide information to an EditContext...

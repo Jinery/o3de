@@ -257,6 +257,10 @@
                 "Path": "Passes/DeferredFog.pass"
             },
             {
+                "Name": "VolumetricFogPassTemplate",
+                "Path": "Passes/VolumetricFog.pass"
+            },
+            {
                 "Name": "SubsurfaceScatteringPassTemplate",
                 "Path": "Passes/SubsurfaceScattering.pass"
             },
